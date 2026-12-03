@@ -1,0 +1,125 @@
+# FR3 Local SmolVLA Workspace (`fr3_vla_ws`)
+
+Self-contained **ROS 2 Jazzy + LeRobot SmolVLA** workspace for the **Franka Research 3 (FR3)** robot, integrated with the **CRISP Control Stack**, **NVIDIA Isaac Sim**, and **Intel RealSense D405 (Wrist) & D435 (Overhead)** cameras.
+
+---
+
+## Key Features
+
+- **Local 5 Hz GPU SmolVLA Inference (`local_vla_node.py`)**: Asynchronous `ObservationLatch` + `VlaExecutor` running `bfloat16` inference with dual-camera RGB + 8-DOF proprioception + live language instructions.
+- **Delay-Compensated CRISP Bridge (`vla_bridge_node.py`)**: Supports both **Bridge Cosine Blending** (`vla rb`, `<0.1 ms` CPU) and **Native LeRobot Real-Time Chunking (RTC) Inpainting** (`vla rr`), with safety clamping and trajectory / joint impedance modes.
+- **Modular `vla` CLI (`vla_lib/`)**: Single-command workflows for inspecting inputs/chunks, sending instructions, controlling the FR3 gripper, recording 30 Hz synchronized episodes, converting to `LeRobotDataset v3.0`, and visualizing in Rerun.
+- **Live Camera & Telemetry Dashboard (`camera_web_dashboard.py`)**: HTTP MJPEG dual-camera feed + live telemetry at `http://localhost:8080`.
+
+---
+
+## Repository Structure
+
+```text
+fr3_vla_ws/
+├── README.md                                  # Project overview & setup guide
+├── start-vla.sh                               # Portable Docker container launcher (`fr3_vla:jazzy`)
+├── config/
+│   └── fastdds_udp.xml                        # FastDDS UDPv4 profile (host, Isaac Sim, containers)
+├── docker/
+│   └── Dockerfile                             # Docker image definition (fr3_vla:jazzy)
+├── isaac_scene/
+│   ├── fr3_moveit_scene.usda                  # Isaac Sim FR3 + D405 + D435 scene
+│   ├── fr3_moveit_scene2.usda                 # Updated Isaac Sim scene (gravity-comp compatible)
+│   └── fr3_moveit.usd/                        # Base USD scene assets
+├── scripts/
+│   ├── launch/
+│   │   ├── run_integrated_system.sh           # Unified VLA + Bridge launcher (--crisp, --realsense, --test)
+│   │   └── launch_realsense_cameras.sh        # Standalone RealSense D405 + D435 + web dashboard launcher
+│   ├── nodes/
+│   │   ├── local_vla_node.py                  # SmolVLA inference node (5 Hz GPU bfloat16)
+│   │   ├── vla_bridge_node.py                 # Delay-compensated action bridge to CRISP controllers
+│   │   ├── camera_web_dashboard.py            # Live HTTP MJPEG + telemetry dashboard (:8080)
+│   │   └── dataset_recorder_node.py           # 30 Hz synchronized episode recorder (.npz)
+│   └── tools/
+│       ├── test_vla_pipeline.py               # Synthetic sensor publisher & delay-compensation verifier
+│       └── bench_smolvla.py                   # Standalone GPU latency & VRAM benchmark
+└── vla_lib/
+    ├── README.md                              # Full `vla` CLI reference & examples
+    ├── vla                                    # Main CLI entrypoint
+    └── commands/                              # Modular CLI subcommands (inputs, chunks, gripper, record, convert, viz)
+```
+
+> **Note:** Large runtime artifacts (`data/`, `learning_demo/`, `outputs/`, `isaac_scene/src/`, checkpoints, and `.npz` recordings) are excluded via `.gitignore`.
+
+---
+
+## Setup & Installation
+
+### 1. Prerequisites
+- Ubuntu with NVIDIA GPU + [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html)
+- Docker
+- NVIDIA Isaac Sim (for simulation) and the CRISP Control Stack (`ASU-FR3`)
+
+### 2. Build the Docker Image
+```bash
+cd fr3_vla_ws
+docker build -t fr3_vla:jazzy -f docker/Dockerfile .
+```
+
+### 3. Launch the Container
+Run the included portable launcher (automatically mounts the repo, `config/fastdds_udp.xml`, `vla` CLI, and HuggingFace cache):
+```bash
+./start-vla.sh
+```
+*(Optional: symlink `vla_lib/vla` to `~/.local/bin/vla` on the host so `vla` commands work from any host terminal: `mkdir -p ~/.local/bin && ln -sf "$(pwd)/vla_lib/vla" ~/.local/bin/vla`.)*
+
+---
+
+## Quick Start
+
+### Simulation (Isaac Sim + CRISP + SmolVLA)
+1. **Start Isaac Sim**, open `isaac_scene/fr3_moveit_scene2.usda`, and press **Play**.
+2. **Start the CRISP Control Stack** (in your CRISP workspace):
+   ```bash
+   FR3_SCENE=scene_fric_gravcomp_v1.xml CONTROLLERS_FILE=controllers.yaml ROS_DOMAIN_ID=0 RMW=fastdds ./fr3 up isaac --rviz
+   ```
+3. **Start the `fr3_vla` container** and verify live inputs:
+   ```bash
+   vla in --once
+   ```
+4. **Launch the integrated VLA + Bridge stack** (pick one chunk-continuity mode):
+   ```bash
+   vla rb    # Bridge Cosine Blending (default: crisp + trajectory)
+   # or
+   vla rr    # Native LeRobot RTC Inpainting (default: crisp + trajectory)
+   ```
+5. **Send a language instruction** and monitor action chunks:
+   ```bash
+   vla instruct "pick up the orange peg and insert it into the blue hole"
+   vla chunks
+   ```
+6. **Open the Live Camera & Telemetry Dashboard**: [http://localhost:8080](http://localhost:8080)
+
+### Physical RealSense D405 & D435 Cameras
+```bash
+bash scripts/launch/run_integrated_system.sh --realsense
+```
+
+---
+
+## Data Collection & LeRobot Fine-Tuning Workflow
+
+```bash
+# 1. Record 30 Hz synchronized episodes (.npz)
+vla rec --demo
+
+# 2. Convert episodes to LeRobotDataset v3.0
+vla conv --demo
+
+# 3. Inspect recorded episodes in Rerun web viewer (http://localhost:9090)
+vla vd
+```
+
+See [vla_lib/README.md](vla_lib/README.md) for the complete `vla` CLI command table and examples.
+
+---
+
+## Documentation
+
+- [VLA CLI Reference (`vla_lib/README.md`)](vla_lib/README.md)

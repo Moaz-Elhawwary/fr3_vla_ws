@@ -1,0 +1,486 @@
+#!/usr/bin/env python3
+"""
+Local VLA Node for FR3 (Stage 2):
+  1. ObservationLatch : Non-blocking ROS 2 subscriber & latest-state latch with
+                        explicit FR3 joint-name mapping and < 0.2s staleness check.
+  2. VlaExecutor      : Runs SmolVLA inference in torch.bfloat16 on the main GPU thread
+                        (zero Python GIL contention), publishing (50, 8) joint action chunks
+                        to /vla/action_chunk and timing metrics to /vla/metrics.
+"""
+
+import argparse
+import threading
+import time
+import numpy as np
+import torch
+import torch.nn.functional as F
+
+import rclpy
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import Image, JointState
+from std_msgs.msg import String, Float32MultiArray
+
+from lerobot.policies.factory import make_pre_post_processors
+from lerobot.policies.rtc.configuration_rtc import RTCConfig
+from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
+
+
+FR3_JOINT_NAMES = [
+    "fr3_joint1",
+    "fr3_joint2",
+    "fr3_joint3",
+    "fr3_joint4",
+    "fr3_joint5",
+    "fr3_joint6",
+    "fr3_joint7",
+    "fr3_finger_joint1",
+]
+
+
+def imgmsg_to_rgb_numpy(msg: Image) -> np.ndarray:
+    """Convert sensor_msgs/Image to (H, W, 3) uint8 RGB array directly via NumPy (NumPy 2.x safe)."""
+    arr = np.frombuffer(msg.data, dtype=np.uint8).reshape(msg.height, msg.width, -1)
+    if msg.encoding in ("bgr8", "8UC3"):
+        arr = arr[:, :, ::-1]
+    elif msg.encoding == "rgba8":
+        arr = arr[:, :, :3]
+    elif msg.encoding == "bgra8":
+        arr = arr[:, :, :3][:, :, ::-1]
+    return arr.copy()
+
+
+class ObservationLatch(Node):
+    """
+    Non-blocking ROS 2 Observation Buffer (Latest-State Latch).
+    Stores the latest D405 wrist image, D435 overhead image, 8-DoF FR3 joint state,
+    language instruction, and supervisor mode under a thread lock.
+    """
+
+    def __init__(self, max_image_age_sec: float = 0.2):
+        super().__init__("observation_latch")
+        self.max_image_age_sec = max_image_age_sec
+        self._lock = threading.Lock()
+
+        # Latched state
+        self.latest_d405: np.ndarray | None = None
+        self.latest_d435: np.ndarray | None = None
+        self.latest_q: np.ndarray | None = None
+        self.latest_instruction: str = "pick up the object"
+        self.latest_mode: str = "VLA_ACTIVE"
+
+        # Reception timestamps (monotonic) and message header stamps (sec, nanosec)
+        self.recv_time_d405: float | None = None
+        self.recv_time_d435: float | None = None
+        self.recv_time_q: float | None = None
+        self.header_stamp_d405: tuple[int, int] = (0, 0)
+        self.header_stamp_d435: tuple[int, int] = (0, 0)
+
+        # Subscribers from RealSense / Isaac Sim (Cameras, Instruction, Supervisor Mode)
+        # Note: RealSense D435 publishes color/image_raw while D405 publishes color/image_rect_raw
+        self.create_subscription(
+            Image,
+            "/camera/d405/color/image_raw",
+            self._on_d405,
+            qos_profile_sensor_data,
+        )
+        self.create_subscription(
+            Image,
+            "/camera/d405/color/image_rect_raw",
+            self._on_d405,
+            qos_profile_sensor_data,
+        )
+        self.create_subscription(
+            Image,
+            "/camera/d435/color/image_raw",
+            self._on_d435,
+            qos_profile_sensor_data,
+        )
+        self.create_subscription(
+            Image,
+            "/camera/d435/color/image_rect_raw",
+            self._on_d435,
+            qos_profile_sensor_data,
+        )
+        self.create_subscription(
+            String,
+            "/vla/instruction",
+            self._on_instruction,
+            10,
+        )
+        self.create_subscription(
+            String,
+            "/supervisor/mode",
+            self._on_mode,
+            10,
+        )
+
+        # Subscribers for FR3 Joint States (both /joint_states from ros2_control and /isaac_joint_states directly from Isaac Sim)
+        self.create_subscription(
+            JointState,
+            "/joint_states",
+            self._on_joint_states,
+            qos_profile_sensor_data,
+        )
+        self.create_subscription(
+            JointState,
+            "/isaac_joint_states",
+            self._on_joint_states,
+            qos_profile_sensor_data,
+        )
+
+        self.get_logger().info(
+            "ObservationLatch ready. Waiting for /camera/d405/color/image_raw, "
+            "/camera/d435/color/image_raw, and /joint_states..."
+        )
+
+    def _extract_stamp(self, msg) -> tuple[int, int]:
+        sec = int(msg.header.stamp.sec)
+        nanosec = int(msg.header.stamp.nanosec)
+        # Fall back to wall-clock reception time if stamp is zero or simulation time (< Unix epoch ~1e9)
+        if sec < 1_000_000_000:
+            now_ns = time.time_ns()
+            return int(now_ns // 1_000_000_000), int(now_ns % 1_000_000_000)
+        return sec, nanosec
+
+    def _on_d405(self, msg: Image):
+        rgb = imgmsg_to_rgb_numpy(msg)
+        stamp = self._extract_stamp(msg)
+        now = time.monotonic()
+        with self._lock:
+            self.latest_d405 = rgb
+            self.header_stamp_d405 = stamp
+            self.recv_time_d405 = now
+
+    def _on_d435(self, msg: Image):
+        rgb = imgmsg_to_rgb_numpy(msg)
+        stamp = self._extract_stamp(msg)
+        now = time.monotonic()
+        with self._lock:
+            self.latest_d435 = rgb
+            self.header_stamp_d435 = stamp
+            self.recv_time_d435 = now
+
+    def _on_joint_states(self, msg: JointState):
+        # Explicit joint name mapping (never assume alphabetical order in /joint_states)
+        name_to_idx = {name: i for i, name in enumerate(msg.name)}
+        q = np.zeros(len(FR3_JOINT_NAMES), dtype=np.float32)
+        found_arm = 0
+        for out_i, jname in enumerate(FR3_JOINT_NAMES):
+            if jname in name_to_idx:
+                q[out_i] = float(msg.position[name_to_idx[jname]])
+                found_arm += 1
+
+        if found_arm < 7:
+            return
+
+        now = time.monotonic()
+        with self._lock:
+            self.latest_q = q
+            self.recv_time_q = now
+
+    def _on_instruction(self, msg: String):
+        text = msg.data.strip()
+        if text:
+            with self._lock:
+                self.latest_instruction = text
+
+    def _on_mode(self, msg: String):
+        mode = msg.data.strip().upper()
+        if mode:
+            with self._lock:
+                self.latest_mode = mode
+
+    def get_ready_snapshot(self) -> tuple[bool, str, dict | None]:
+        """
+        Readiness & Staleness Check:
+        Verifies all inputs exist, supervisor mode is active, and camera feeds are < 0.2s old.
+        """
+        now = time.monotonic()
+        with self._lock:
+            if self.latest_mode not in ("VLA_ACTIVE", "ACTIVE", "RUN"):
+                return False, f"Supervisor mode is '{self.latest_mode}' (waiting for VLA_ACTIVE)", None
+            if self.latest_d405 is None:
+                return False, "Missing wrist camera (/camera/d405/color/image_raw)", None
+            if self.latest_d435 is None:
+                return False, "Missing overhead camera (/camera/d435/color/image_raw)", None
+            if self.latest_q is None:
+                return False, "Missing joint states (/joint_states)", None
+
+            age_d405 = now - self.recv_time_d405
+            age_d435 = now - self.recv_time_d435
+            if age_d405 > self.max_image_age_sec:
+                return False, f"Stale D405 wrist image ({age_d405:.3f}s > {self.max_image_age_sec:.3f}s)", None
+            if age_d435 > self.max_image_age_sec:
+                return False, f"Stale D435 overhead image ({age_d435:.3f}s > {self.max_image_age_sec:.3f}s)", None
+
+            # Use the older of the two image timestamps as the observation timestamp
+            t405 = self.header_stamp_d405[0] + self.header_stamp_d405[1] * 1e-9
+            t435 = self.header_stamp_d435[0] + self.header_stamp_d435[1] * 1e-9
+            obs_stamp = self.header_stamp_d405 if t405 <= t435 else self.header_stamp_d435
+
+            snapshot = {
+                "d405_rgb": self.latest_d405.copy(),
+                "d435_rgb": self.latest_d435.copy(),
+                "q_state": self.latest_q.copy(),
+                "task": self.latest_instruction,
+                "obs_stamp": obs_stamp,
+                "obs_age_ms": float(max(age_d405, age_d435) * 1000.0),
+            }
+            return True, "OK", snapshot
+
+
+class VlaExecutor(Node):
+    """
+    SmolVLA Inference Loop + ActionChunk & Benchmark Metrics Publisher.
+    """
+
+    def __init__(
+        self,
+        latch: ObservationLatch,
+        model_id: str = "lerobot/smolvla_base",
+        enable_rtc: bool = False,
+        rtc_guidance_weight: float = 10.0,
+        rtc_exec_horizon: int = 10,
+        f_exec_hz: float = 30.0,
+    ):
+        super().__init__("vla_executor")
+        self.latch = latch
+        self.device = "cuda" if torch.cuda.is_available() else "cpu"
+        self.chunk_id = 0
+        self._last_warn_time = 0.0
+
+        # Optional Paper-1 Native LeRobot Inference-Time RTC (Inpainting) state
+        self.enable_rtc = enable_rtc
+        self.rtc_exec_horizon = int(rtc_exec_horizon)
+        self.f_exec_hz = float(f_exec_hz)
+        self._prev_raw_chunk: torch.Tensor | None = None
+        self._prev_infer_t: float | None = None
+        self._last_inf_ms: float = 200.0
+
+        self.chunk_pub = self.create_publisher(Float32MultiArray, "/vla/action_chunk", 10)
+        self.metrics_pub = self.create_publisher(Float32MultiArray, "/vla/metrics", 10)
+
+        self.get_logger().info(f"Loading SmolVLA policy '{model_id}' on {self.device}...")
+        self.policy = SmolVLAPolicy.from_pretrained(model_id).to(self.device)
+        self.policy.eval()
+
+        if self.enable_rtc:
+            self.policy.config.rtc_config = RTCConfig(
+                enabled=True,
+                max_guidance_weight=float(rtc_guidance_weight),
+                execution_horizon=self.rtc_exec_horizon,
+            )
+            self.policy.init_rtc_processor()
+            self.get_logger().info(
+                f"Native LeRobot RTC Inpainting ENABLED (max_guidance_weight={rtc_guidance_weight}, "
+                f"execution_horizon={self.rtc_exec_horizon})."
+            )
+
+        self.preprocessor, self.postprocessor = make_pre_post_processors(
+            self.policy.config,
+            pretrained_path=model_id,
+        )
+
+        self.img_keys = [
+            k for k in self.policy.config.input_features if k.startswith("observation.images")
+        ]
+        self.state_dim = self.policy.config.input_features["observation.state"].shape[0]
+        self.target_hw = self.policy.config.input_features[self.img_keys[0]].shape[1:]
+
+        self._warmup()
+
+    def _warmup(self):
+        self.get_logger().info("Running 3 CUDA warmup passes...")
+        raw_obs = {}
+        for k in self.img_keys:
+            c, h, w = self.policy.config.input_features[k].shape
+            raw_obs[k] = torch.rand((1, c, h, w), dtype=torch.float32)
+        raw_obs["observation.state"] = torch.zeros((1, self.state_dim), dtype=torch.float32)
+        raw_obs["task"] = "warmup"
+        batch = self.preprocessor(raw_obs)
+        with torch.inference_mode(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+            for _ in range(3):
+                _ = self.policy.predict_action_chunk(batch)
+        torch.cuda.synchronize()
+        self.get_logger().info("Warmup complete.")
+
+    def _rgb_to_tensor(self, rgb: np.ndarray) -> torch.Tensor:
+        """Convert (H, W, 3) uint8 numpy array to (1, 3, H_target, W_target) float32 tensor in [0, 1]."""
+        t = torch.from_numpy(rgb).permute(2, 0, 1).unsqueeze(0).to(dtype=torch.float32) / 255.0
+        if tuple(t.shape[2:]) != tuple(self.target_hw):
+            t = F.interpolate(t, size=self.target_hw, mode="bilinear", align_corners=False)
+        return t
+
+    def inference_step(self) -> bool:
+        ready, reason, snap = self.latch.get_ready_snapshot()
+        if not ready:
+            now = time.monotonic()
+            if now - self._last_warn_time >= 2.0:
+                self.get_logger().warn(f"VLA waiting: {reason}")
+                self._last_warn_time = now
+            return False
+
+        t0 = time.perf_counter()
+
+        # 1. Preprocess: images + 8-DoF joint state + language task
+        t_d435 = self._rgb_to_tensor(snap["d435_rgb"])  # Overhead camera
+        t_d405 = self._rgb_to_tensor(snap["d405_rgb"])  # Wrist camera
+
+        raw_obs = {}
+        for idx, k in enumerate(self.img_keys):
+            if idx == 0:
+                raw_obs[k] = t_d435
+            elif idx == 1:
+                raw_obs[k] = t_d405
+            else:
+                raw_obs[k] = torch.zeros_like(t_d435)
+
+        q8 = torch.from_numpy(snap["q_state"]).unsqueeze(0)  # (1, 8)
+        if self.state_dim < 8:
+            raw_obs["observation.state"] = q8[:, : self.state_dim]
+        elif self.state_dim > 8:
+            pad = torch.zeros((1, self.state_dim - 8), dtype=torch.float32)
+            raw_obs["observation.state"] = torch.cat([q8, pad], dim=-1)
+        else:
+            raw_obs["observation.state"] = q8
+
+        raw_obs["task"] = snap["task"]
+        batch = self.preprocessor(raw_obs)
+        t_preprocess_ms = (time.perf_counter() - t0) * 1000.0
+
+        # 2. Forward Pass (CUDA Event timed, zero GIL contention on main thread)
+        #    Note: RTCProcessor uses internal torch.enable_grad() for autograd VJP guidance,
+        #    so we use torch.no_grad() when --rtc is enabled (torch.inference_mode() when off).
+        rtc_kwargs = {}
+        now_infer_t = time.monotonic()
+        if self.enable_rtc and self._prev_raw_chunk is not None and self._prev_infer_t is not None:
+            steps_elapsed = max(0, int(round((now_infer_t - self._prev_infer_t) * self.f_exec_hz)))
+            if steps_elapsed < self._prev_raw_chunk.shape[1]:
+                rtc_kwargs["prev_chunk_left_over"] = self._prev_raw_chunk[:, steps_elapsed:, :].detach()
+                rtc_kwargs["inference_delay"] = max(1, int(round((self._last_inf_ms / 1000.0) * self.f_exec_hz)))
+                rtc_kwargs["execution_horizon"] = self.rtc_exec_horizon
+
+        grad_ctx = torch.no_grad() if self.enable_rtc else torch.inference_mode()
+        start_evt = torch.cuda.Event(enable_timing=True)
+        end_evt = torch.cuda.Event(enable_timing=True)
+        with grad_ctx, torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+            start_evt.record()
+            raw_chunk = self.policy.predict_action_chunk(batch, **rtc_kwargs)
+            end_evt.record()
+        torch.cuda.synchronize()
+        t_inference_ms = float(start_evt.elapsed_time(end_evt))
+        if self.enable_rtc:
+            self._prev_raw_chunk = raw_chunk.detach()
+            self._prev_infer_t = now_infer_t
+            self._last_inf_ms = t_inference_ms
+
+        # 3. Postprocess & format to (50, 8) FR3 joint chunk
+        unnorm_chunk = self.postprocessor(raw_chunk)  # (1, 50, action_dim) on CPU
+        chunk_np = unnorm_chunk.squeeze(0).detach().cpu().numpy().astype(np.float32)
+        horizon, act_dim = chunk_np.shape
+        if act_dim < 8:
+            fr3_chunk = np.tile(snap["q_state"], (horizon, 1))
+            fr3_chunk[:, :act_dim] = chunk_np
+        else:
+            fr3_chunk = chunk_np[:, :8]
+
+        t_total_ms = (time.perf_counter() - t0) * 1000.0
+        self.chunk_id += 1
+        obs_sec, obs_nanosec = snap["obs_stamp"]
+
+        # 4. Publish /vla/action_chunk:
+        #    Note: float32 has 24-bit mantissa (~7 digits), so we store (obs_sec % 86400)
+        #    and (obs_nanosec / 1e6) in ms to preserve sub-millisecond timestamp precision!
+        obs_sec_day = float(obs_sec % 86400)
+        obs_nsec_ms = float(obs_nanosec) / 1e6
+
+        chunk_msg = Float32MultiArray()
+        header_floats = [
+            float(self.chunk_id),
+            obs_sec_day,
+            obs_nsec_ms,
+            float(horizon),
+            8.0,
+        ]
+        chunk_msg.data = header_floats + fr3_chunk.flatten().tolist()
+        self.chunk_pub.publish(chunk_msg)
+
+        # 5. Publish /vla/metrics:
+        #    [chunk_id, t_preprocess_ms, t_inference_ms, t_total_ms, obs_age_ms]
+        metrics_msg = Float32MultiArray()
+        metrics_msg.data = [
+            float(self.chunk_id),
+            float(t_preprocess_ms),
+            float(t_inference_ms),
+            float(t_total_ms),
+            float(snap["obs_age_ms"]),
+        ]
+        self.metrics_pub.publish(metrics_msg)
+
+        self.get_logger().info(
+            f"[Chunk #{self.chunk_id}] shape=(50, 8) | "
+            f"T_pre={t_preprocess_ms:.1f}ms | T_inf={t_inference_ms:.1f}ms | "
+            f"T_total={t_total_ms:.1f}ms"
+        )
+        return True
+
+
+def main():
+    parser = argparse.ArgumentParser(description="FR3 Local SmolVLA Node")
+    parser.add_argument("--model-id", type=str, default="lerobot/smolvla_base")
+    parser.add_argument("--rate-hz", type=float, default=5.0)
+    parser.add_argument("--max-image-age", type=float, default=0.2)
+    parser.add_argument("--rtc", action="store_true", help="Enable native LeRobot Inference-Time RTC inpainting")
+    parser.add_argument("--rtc-guidance-weight", type=float, default=10.0, help="RTC max_guidance_weight (default: 10.0)")
+    parser.add_argument("--rtc-exec-horizon", type=int, default=10, help="RTC execution_horizon steps (default: 10)")
+    parser.add_argument("--f-exec-hz", type=float, default=30.0, help="Robot execution frequency in Hz for RTC delay estimate")
+    args, ros_args = parser.parse_known_args()
+
+    rclpy.init(args=ros_args)
+    latch_node = ObservationLatch(max_image_age_sec=args.max_image_age)
+    executor_node = VlaExecutor(
+        latch=latch_node,
+        model_id=args.model_id,
+        enable_rtc=args.rtc,
+        rtc_guidance_weight=args.rtc_guidance_weight,
+        rtc_exec_horizon=args.rtc_exec_horizon,
+        f_exec_hz=args.f_exec_hz,
+    )
+
+    period = 1.0 / args.rate_hz
+    executor_node.get_logger().info(
+        f"VlaExecutor loop running at {args.rate_hz:.1f} Hz. Publishing (50, 8) chunks to /vla/action_chunk."
+    )
+
+    try:
+        while rclpy.ok():
+            t_loop = time.monotonic()
+            # Drain all pending ROS 2 sensor callbacks into the latest-state latch
+            while rclpy.ok():
+                rclpy.spin_once(latch_node, timeout_sec=0.0)
+                # Stop draining once no more immediate messages are waiting
+                break
+            for _ in range(15):
+                rclpy.spin_once(latch_node, timeout_sec=0.001)
+
+            # Run 1 uninterrupted GPU inference step (~200 ms)
+            ran = executor_node.inference_step()
+            if not ran:
+                rclpy.spin_once(latch_node, timeout_sec=0.05)
+                continue
+
+            elapsed = time.monotonic() - t_loop
+            if elapsed < period:
+                time.sleep(period - elapsed)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        executor_node.destroy_node()
+        latch_node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == "__main__":
+    main()

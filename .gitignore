@@ -1,0 +1,40 @@
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# Recorded datasets, episodes & snapshots (large binary data)
+data/
+learning_demo/
+*.npz
+*.parquet
+*.mp4
+
+# Training outputs, model weights & checkpoints
+outputs/
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.onnx
+
+# Large archives & generated Isaac Sim robot mesh assets (>100 MB)
+fr3_vla_src.zip
+*.zip
+isaac_scene/src/
+
+# Local docs (excluded from GitHub for now)
+docs/
+
+# Logs, temporary files & editor configs
+*.log
+*.tmp
+*.swp
+*~
+.DS_Store
+.vscode/
+.idea/

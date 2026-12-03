@@ -1,0 +1,780 @@
+#usda 1.0
+(
+    customLayerData = {
+        dictionary cameraSettings = {
+            dictionary Front = {
+                double3 position = (5, 0, 0)
+                double radius = 5
+            }
+            dictionary Perspective = {
+                double3 position = (1.455787585489487, 1.0298143360722312, 1.8538925960643415)
+                double3 target = (0.00928940468028161, -0.41668384473697384, 0.4073944497804878)
+            }
+            dictionary Right = {
+                double3 position = (0.1418061118762614, -5, 0.9045437107855717)
+                double radius = 0.2667626142501831
+            }
+            dictionary Top = {
+                double3 position = (0, 0, 5)
+                double radius = 5
+            }
+            string boundCamera = "/OmniverseKit_Persp"
+        }
+        dictionary omni_layer = {
+            string authoring_layer = "./fr3_moveit_scene2.usda"
+        }
+        dictionary renderSettings = {
+        }
+    }
+    defaultPrim = "World"
+    doc = "FR3 (final custom gripper + D405 camera holder URDF, Isaac Sim 4.5 native) + ROS 2 bridge Action Graph for MoveIt 2 (topic_based_ros2_control)"
+    endTimeCode = 1000000
+    metersPerUnit = 1
+    startTimeCode = 0
+    timeCodesPerSecond = 60
+    upAxis = "Z"
+)
+
+def Xform "World"
+{
+    def PhysicsScene "PhysicsScene"
+    {
+        vector3f physics:gravityDirection = (0, 0, -1)
+        float physics:gravityMagnitude = 9.81
+    }
+
+    def Xform "fr3" (
+        prepend references = @./src/fr3_custom_gripper/fr3_custom_gripper_45/fr3_custom_gripper.usd@
+    )
+    {
+        over "base"
+        {
+        }
+
+        over "fr3_link1" (
+            prepend apiSchemas = ["PhysxRigidBodyAPI"]
+        )
+        {
+            bool physxRigidBody:disableGravity = 1
+        }
+
+        over "fr3_link2" (
+            prepend apiSchemas = ["PhysxRigidBodyAPI"]
+        )
+        {
+            bool physxRigidBody:disableGravity = 1
+        }
+
+        over "fr3_link3" (
+            prepend apiSchemas = ["PhysxRigidBodyAPI"]
+        )
+        {
+            bool physxRigidBody:disableGravity = 1
+        }
+
+        over "fr3_link4" (
+            prepend apiSchemas = ["PhysxRigidBodyAPI"]
+        )
+        {
+            bool physxRigidBody:disableGravity = 1
+        }
+
+        over "fr3_link5" (
+            prepend apiSchemas = ["PhysxRigidBodyAPI"]
+        )
+        {
+            bool physxRigidBody:disableGravity = 1
+        }
+
+        over "fr3_link6" (
+            prepend apiSchemas = ["PhysxRigidBodyAPI"]
+        )
+        {
+            bool physxRigidBody:disableGravity = 1
+        }
+
+        over "fr3_link7" (
+            prepend apiSchemas = ["PhysxRigidBodyAPI"]
+        )
+        {
+            bool physxRigidBody:disableGravity = 1
+
+            over "fr3_link8"
+            {
+                over "fr3_hand"
+                {
+                    over "d405_optical_frame"
+                    {
+                        def Camera "Camera_OmniVision_OV9782_Color"
+                        {
+                            float2 clippingRange = (0.01, 1000000)
+                            float focalLength = 1.93
+                            float focusDistance = 0.5
+                            float fStop = 0
+                            float horizontalAperture = 3.896
+                            bool omni:kit:cameraLock = 0
+                            custom uniform vector3d omni:kit:centerOfInterest = (0, 0, -100)
+                            float verticalAperture = 2.453
+                            quatd xformOp:orient = (0.7071067811865476, 0, 0, -0.7071067811865476)
+                            double3 xformOp:scale = (1, 1, 1)
+                            double3 xformOp:translate = (0, 0, 0)
+                            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+                        }
+                    }
+                }
+            }
+        }
+
+        over "fr3_leftfinger" (
+            prepend apiSchemas = ["PhysxRigidBodyAPI"]
+        )
+        {
+            bool physxRigidBody:disableGravity = 1
+        }
+
+        over "fr3_rightfinger" (
+            prepend apiSchemas = ["PhysxRigidBodyAPI"]
+        )
+        {
+            bool physxRigidBody:disableGravity = 1
+        }
+
+        over "joints"
+        {
+            over "fr3_joint1"
+            {
+                float drive:angular:physics:damping = 0.5
+                float drive:angular:physics:stiffness = 0
+                float drive:angular:physics:targetPosition = 0
+                uniform token drive:angular:physics:type = "force"
+                float physxJoint:armature = 0.45
+                float state:angular:physics:position = 0
+                float state:angular:physics:velocity = 0
+            }
+
+            over "fr3_joint2"
+            {
+                float drive:angular:physics:damping = 0.5
+                float drive:angular:physics:stiffness = 0
+                float drive:angular:physics:targetPosition = -45
+                uniform token drive:angular:physics:type = "force"
+                float physxJoint:armature = 0.45
+                float state:angular:physics:position = -45
+                float state:angular:physics:velocity = 0
+            }
+
+            over "fr3_joint3"
+            {
+                float drive:angular:physics:damping = 0.5
+                float drive:angular:physics:stiffness = 0
+                float drive:angular:physics:targetPosition = 0
+                uniform token drive:angular:physics:type = "force"
+                float physxJoint:armature = 0.35
+                float state:angular:physics:position = 0
+                float state:angular:physics:velocity = 0
+            }
+
+            over "fr3_joint4"
+            {
+                float drive:angular:physics:damping = 0.5
+                float drive:angular:physics:stiffness = 0
+                float drive:angular:physics:targetPosition = -135
+                uniform token drive:angular:physics:type = "force"
+                float physxJoint:armature = 0.35
+                float state:angular:physics:position = -135
+                float state:angular:physics:velocity = 0
+            }
+
+            over "fr3_joint5"
+            {
+                float drive:angular:physics:damping = 0.5
+                float drive:angular:physics:stiffness = 0
+                float drive:angular:physics:targetPosition = 0
+                uniform token drive:angular:physics:type = "force"
+                float physxJoint:armature = 0.06
+                float state:angular:physics:position = 0
+                float state:angular:physics:velocity = 0
+            }
+
+            over "fr3_joint6"
+            {
+                float drive:angular:physics:damping = 0.5
+                float drive:angular:physics:stiffness = 0
+                float drive:angular:physics:targetPosition = 90
+                uniform token drive:angular:physics:type = "force"
+                float physxJoint:armature = 0.06
+                float state:angular:physics:position = 90
+                float state:angular:physics:velocity = 0
+            }
+
+            over "fr3_joint7"
+            {
+                float drive:angular:physics:damping = 0.5
+                float drive:angular:physics:stiffness = 0
+                float drive:angular:physics:targetPosition = 45
+                uniform token drive:angular:physics:type = "force"
+                float physxJoint:armature = 0.06
+                float state:angular:physics:position = 45
+                float state:angular:physics:velocity = 0
+            }
+
+            over "fr3_finger_joint1"
+            {
+                float drive:linear:physics:damping = 50
+                float drive:linear:physics:maxForce = 70
+                float drive:linear:physics:stiffness = 1000
+                float drive:linear:physics:targetPosition = 0.0185
+                uniform token drive:linear:physics:type = "force"
+                float state:linear:physics:position = 0.0185
+                float state:linear:physics:velocity = 0
+            }
+
+            over "fr3_finger_joint2" (
+                prepend apiSchemas = ["PhysicsDriveAPI:linear"]
+            )
+            {
+                float drive:linear:physics:damping = 50
+                float drive:linear:physics:maxForce = 70
+                float drive:linear:physics:stiffness = 1000
+                float drive:linear:physics:targetPosition = 0.0185
+                uniform token drive:linear:physics:type = "force"
+                float state:linear:physics:position = 0.0185
+                float state:linear:physics:velocity = 0
+            }
+        }
+
+        over "root_joint"
+        {
+            quatd xformOp:orient = (1, 0, 0, 0)
+            double3 xformOp:scale = (1, 1, 1)
+            double3 xformOp:translate = (0, 0, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+        }
+    }
+
+    def Xform "GroundPlane"
+    {
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def Mesh "CollisionMesh"
+        {
+            uniform bool doubleSided = 0
+            int[] faceVertexCounts = [4]
+            int[] faceVertexIndices = [0, 1, 2, 3]
+            normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)]
+            point3f[] points = [(-25, -25, 0), (25, -25, 0), (25, 25, 0), (-25, 25, 0)]
+            color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+            quatf xformOp:orient = (1, 0, 0, 0)
+            float3 xformOp:scale = (1, 1, 1)
+            double3 xformOp:translate = (0, 0, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+        }
+
+        def Plane "CollisionPlane" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            uniform token axis = "Z"
+            uniform token purpose = "guide"
+        }
+    }
+
+    def DistantLight "DistantLight"
+    {
+        float inputs:intensity = 1000
+        float3 xformOp:rotateXYZ = (45, 0, 45)
+        uniform token[] xformOpOrder = ["xformOp:rotateXYZ"]
+    }
+
+    def OmniGraph "ActionGraph"
+    {
+        token evaluationMode = "Automatic"
+        token evaluator:type = "execution"
+        token fabricCacheBacking = "Shared"
+        int2 fileFormatVersion = (1, 9)
+        token pipelineStage = "pipelineStageSimulation"
+
+        def OmniGraphNode "on_playback_tick"
+        {
+            token node:type = "omni.graph.action.OnPlaybackTick"
+            int node:typeVersion = 2
+            custom double outputs:deltaSeconds
+            custom double outputs:frame
+            custom uint outputs:tick (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            custom double outputs:time
+        }
+
+        def OmniGraphNode "ros2_context"
+        {
+            custom uchar inputs:domain_id = 0
+            custom bool inputs:useDomainIDEnvVar = 1
+            token node:type = "isaacsim.ros2.bridge.ROS2Context"
+            int node:typeVersion = 2
+            custom uint64 outputs:context
+        }
+
+        def OmniGraphNode "isaac_read_simulation_time"
+        {
+            custom bool inputs:resetOnStop
+            custom int64 inputs:swhFrameNumber
+            token node:type = "isaacsim.core.nodes.IsaacReadSimulationTime"
+            int node:typeVersion = 1
+            custom double outputs:simulationTime
+        }
+
+        def OmniGraphNode "ros2_publish_clock"
+        {
+            custom uint64 inputs:context
+            prepend uint64 inputs:context.connect = </World/ActionGraph/ros2_context.outputs:context>
+            custom uint inputs:execIn (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            prepend uint inputs:execIn.connect = </World/ActionGraph/on_playback_tick.outputs:tick>
+            custom string inputs:nodeNamespace
+            custom string inputs:qosProfile
+            custom uint64 inputs:queueSize
+            custom double inputs:timeStamp
+            prepend double inputs:timeStamp.connect = </World/ActionGraph/isaac_read_simulation_time.outputs:simulationTime>
+            custom string inputs:topicName = "clock"
+            token node:type = "isaacsim.ros2.bridge.ROS2PublishClock"
+            int node:typeVersion = 1
+        }
+
+        def OmniGraphNode "ros2_publish_joint_state"
+        {
+            custom uint64 inputs:context
+            prepend uint64 inputs:context.connect = </World/ActionGraph/ros2_context.outputs:context>
+            custom uint inputs:execIn (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            prepend uint inputs:execIn.connect = </World/ActionGraph/on_playback_tick.outputs:tick>
+            custom string inputs:nodeNamespace
+            custom string inputs:qosProfile
+            custom uint64 inputs:queueSize
+            custom rel inputs:targetPrim = </World/fr3/root_joint> (
+                customData = {
+                    dictionary omni = {
+                        dictionary graph = {
+                            string relType = "target"
+                        }
+                    }
+                }
+            )
+            custom double inputs:timeStamp
+            prepend double inputs:timeStamp.connect = </World/ActionGraph/isaac_read_simulation_time.outputs:simulationTime>
+            custom string inputs:topicName = "isaac_joint_states"
+            token node:type = "isaacsim.ros2.bridge.ROS2PublishJointState"
+            int node:typeVersion = 1
+        }
+
+        def OmniGraphNode "ros2_subscribe_joint_state"
+        {
+            custom uint64 inputs:context
+            prepend uint64 inputs:context.connect = </World/ActionGraph/ros2_context.outputs:context>
+            custom uint inputs:execIn (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            prepend uint inputs:execIn.connect = </World/ActionGraph/on_playback_tick.outputs:tick>
+            custom string inputs:nodeNamespace
+            custom string inputs:qosProfile
+            custom uint64 inputs:queueSize
+            custom string inputs:topicName = "isaac_joint_commands"
+            token node:type = "isaacsim.ros2.bridge.ROS2SubscribeJointState"
+            int node:typeVersion = 2
+            custom double[] outputs:effortCommand
+            custom uint outputs:execOut (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            custom token[] outputs:jointNames
+            custom double[] outputs:positionCommand
+            custom double outputs:timeStamp
+            custom double[] outputs:velocityCommand
+        }
+
+        def OmniGraphNode "articulation_controller"
+        {
+            custom double[] inputs:effortCommand
+            prepend double[] inputs:effortCommand.connect = </World/ActionGraph/ros2_subscribe_joint_state.outputs:effortCommand>
+            custom uint inputs:execIn (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            prepend uint inputs:execIn.connect = </World/ActionGraph/on_playback_tick.outputs:tick>
+            custom int[] inputs:jointIndices
+            custom token[] inputs:jointNames
+            prepend token[] inputs:jointNames.connect = </World/ActionGraph/ros2_subscribe_joint_state.outputs:jointNames>
+            custom double[] inputs:positionCommand
+            prepend double[] inputs:positionCommand.connect = </World/ActionGraph/ros2_subscribe_joint_state.outputs:positionCommand>
+            custom string inputs:robotPath
+            custom rel inputs:targetPrim = </World/fr3/root_joint> (
+                customData = {
+                    dictionary omni = {
+                        dictionary graph = {
+                            string relType = "target"
+                        }
+                    }
+                }
+            )
+            custom double[] inputs:velocityCommand
+            prepend double[] inputs:velocityCommand.connect = </World/ActionGraph/ros2_subscribe_joint_state.outputs:velocityCommand>
+            token node:type = "isaacsim.core.nodes.IsaacArticulationController"
+            int node:typeVersion = 1
+        }
+
+        def OmniGraphNode "isaac_create_render_product" (
+            prepend apiSchemas = ["NodeGraphNodeAPI"]
+        )
+        {
+            custom rel inputs:cameraPrim = </World/Realsense_01/RSD455/Camera_OmniVision_OV9782_Color> (
+                customData = {
+                    dictionary omni = {
+                        dictionary graph = {
+                            string relType = "target"
+                        }
+                    }
+                }
+            )
+            custom bool inputs:enabled
+            custom uint inputs:execIn (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            prepend uint inputs:execIn.connect = </World/ActionGraph/on_playback_tick.outputs:tick>
+            custom uint inputs:height = 480
+            custom uint inputs:width = 640
+            token node:type = "isaacsim.core.nodes.IsaacCreateRenderProduct"
+            int node:typeVersion = 2
+            custom uint outputs:execOut (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            custom token outputs:renderProductPath
+            uniform token ui:nodegraph:node:expansionState = "minimized"
+            uniform float2 ui:nodegraph:node:pos = (-552, -1330.7224)
+        }
+
+        def OmniGraphNode "isaac_create_render_product_01" (
+            prepend apiSchemas = ["NodeGraphNodeAPI"]
+        )
+        {
+            custom rel inputs:cameraPrim = </World/fr3/fr3_link7/fr3_link8/fr3_hand/d405_optical_frame/Camera_OmniVision_OV9782_Color> (
+                customData = {
+                    dictionary omni = {
+                        dictionary graph = {
+                            string relType = "target"
+                        }
+                    }
+                }
+            )
+            custom bool inputs:enabled
+            custom uint inputs:execIn (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            prepend uint inputs:execIn.connect = </World/ActionGraph/on_playback_tick.outputs:tick>
+            custom uint inputs:height = 480
+            custom uint inputs:width = 640
+            token node:type = "isaacsim.core.nodes.IsaacCreateRenderProduct"
+            int node:typeVersion = 2
+            custom uint outputs:execOut (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            custom token outputs:renderProductPath
+            uniform token ui:nodegraph:node:expansionState = "open"
+            uniform float2 ui:nodegraph:node:pos = (-338.01364, -890.0925)
+        }
+
+        def OmniGraphNode "ros2_camera_helper" (
+            prepend apiSchemas = ["NodeGraphNodeAPI"]
+        )
+        {
+            custom uint64 inputs:context
+            prepend uint64 inputs:context.connect = </World/ActionGraph/ros2_context.outputs:context>
+            custom bool inputs:enabled
+            custom bool inputs:enableSemanticLabels
+            custom uint inputs:execIn (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            prepend uint inputs:execIn.connect = </World/ActionGraph/isaac_create_render_product_01.outputs:execOut>
+            custom string inputs:frameId = "d405_color_optical_frame"
+            custom uint inputs:frameSkipCount
+            custom string inputs:nodeNamespace
+            custom string inputs:qosProfile
+            custom uint64 inputs:queueSize
+            custom token inputs:renderProductPath
+            prepend token inputs:renderProductPath.connect = </World/ActionGraph/isaac_create_render_product_01.outputs:renderProductPath>
+            custom bool inputs:resetSimulationTimeOnStop
+            custom string inputs:semanticLabelsTopicName
+            custom float2 inputs:stereoOffset
+            custom string inputs:topicName = "/camera/d405/color/image_raw"
+            custom token inputs:type (
+                allowedTokens = ["rgb", "depth", "depth_pcl", "instance_segmentation", "semantic_segmentation", "bbox_2d_tight", "bbox_2d_loose", "bbox_3d", "camera_info"]
+            )
+            custom bool inputs:useSystemTime = 1
+            custom token inputs:viewport
+            token node:type = "isaacsim.ros2.bridge.ROS2CameraHelper"
+            int node:typeVersion = 2
+            uniform token ui:nodegraph:node:expansionState = "open"
+            uniform float2 ui:nodegraph:node:pos = (113.93216, -991.3993)
+        }
+
+        def OmniGraphNode "ros2_camera_helper_01" (
+            prepend apiSchemas = ["NodeGraphNodeAPI"]
+        )
+        {
+            custom uint64 inputs:context
+            prepend uint64 inputs:context.connect = </World/ActionGraph/ros2_context.outputs:context>
+            custom bool inputs:enabled
+            custom bool inputs:enableSemanticLabels
+            custom uint inputs:execIn (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            prepend uint inputs:execIn.connect = </World/ActionGraph/isaac_create_render_product.outputs:execOut>
+            custom string inputs:frameId = "d435_color_optical_frame"
+            custom uint inputs:frameSkipCount
+            custom string inputs:nodeNamespace
+            custom string inputs:qosProfile
+            custom uint64 inputs:queueSize
+            custom token inputs:renderProductPath
+            prepend token inputs:renderProductPath.connect = </World/ActionGraph/isaac_create_render_product.outputs:renderProductPath>
+            custom bool inputs:resetSimulationTimeOnStop
+            custom string inputs:semanticLabelsTopicName
+            custom float2 inputs:stereoOffset
+            custom string inputs:topicName = "/camera/d435/color/image_raw"
+            custom token inputs:type (
+                allowedTokens = ["rgb", "depth", "depth_pcl", "instance_segmentation", "semantic_segmentation", "bbox_2d_tight", "bbox_2d_loose", "bbox_3d", "camera_info"]
+            )
+            custom bool inputs:useSystemTime = 1
+            custom token inputs:viewport
+            token node:type = "isaacsim.ros2.bridge.ROS2CameraHelper"
+            int node:typeVersion = 2
+            uniform token ui:nodegraph:node:expansionState = "open"
+            uniform float2 ui:nodegraph:node:pos = (97.09335, -1434.0941)
+        }
+    }
+
+    def Xform "Realsense_01" (
+        prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/4.5/Isaac/Sensors/Intel/RealSense/rsd455.usd@
+    )
+    {
+        quatd xformOp:orient = (1, 0, 0, 0)
+        double3 xformOp:scale = (1, 1, 1)
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+        over "RSD455"
+        {
+            bool physics:rigidBodyEnabled = 0
+            float3 xformOp:rotateXYZ = (0, -34, 0)
+            float3 xformOp:scale = (1, 1, 1)
+            double3 xformOp:translate = (1.55, 0, 1.15)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+
+            over "Camera_OmniVision_OV9782_Color"
+            {
+                custom uniform vector3d omni:kit:centerOfInterest = (0, 0, -100)
+                quatd xformOp:orient = (0.4999999999999997, 0.5000000000000001, 0.5000000000000001, 0.5)
+                double3 xformOp:scale = (1, 0.9999989867210388, 1)
+                double3 xformOp:translate = (0, 0.011499999999999996, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+        }
+    }
+
+    def Material "PegPhysicsMaterial" (
+        prepend apiSchemas = ["PhysicsMaterialAPI"]
+    )
+    {
+        float physics:dynamicFriction = 1.0
+        float physics:restitution = 0.02
+        float physics:staticFriction = 1.2
+    }
+
+    def Material "HolePhysicsMaterial" (
+        prepend apiSchemas = ["PhysicsMaterialAPI"]
+    )
+    {
+        float physics:dynamicFriction = 0.3
+        float physics:restitution = 0.02
+        float physics:staticFriction = 0.4
+    }
+
+    def Xform "WorkTable"
+    {
+        double3 xformOp:translate = (0.50, 0.0, 0.0)
+        quatd xformOp:orient = (1, 0, 0, 0)
+        double3 xformOp:scale = (1, 1, 1)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+        def Cube "TableTop" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "MaterialBindingAPI"]
+        )
+        {
+            double size = 1.0
+            rel material:binding:physics = </World/HolePhysicsMaterial>
+            color3f[] primvars:displayColor = [(0.76, 0.72, 0.66)]
+            double3 xformOp:translate = (0.0, 0.0, 0.235)
+            double3 xformOp:scale = (0.50, 0.80, 0.03)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "LegFL" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            double size = 1.0
+            color3f[] primvars:displayColor = [(0.30, 0.30, 0.32)]
+            double3 xformOp:translate = (0.22, 0.37, 0.11)
+            double3 xformOp:scale = (0.04, 0.04, 0.22)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "LegFR" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            double size = 1.0
+            color3f[] primvars:displayColor = [(0.30, 0.30, 0.32)]
+            double3 xformOp:translate = (0.22, -0.37, 0.11)
+            double3 xformOp:scale = (0.04, 0.04, 0.22)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "LegBL" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            double size = 1.0
+            color3f[] primvars:displayColor = [(0.30, 0.30, 0.32)]
+            double3 xformOp:translate = (-0.22, 0.37, 0.11)
+            double3 xformOp:scale = (0.04, 0.04, 0.22)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "LegBR" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            double size = 1.0
+            color3f[] primvars:displayColor = [(0.30, 0.30, 0.32)]
+            double3 xformOp:translate = (-0.22, -0.37, 0.11)
+            double3 xformOp:scale = (0.04, 0.04, 0.22)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+    }
+
+    def Xform "Peg" (
+        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+    )
+    {
+        float physics:mass = 0.08
+        double3 xformOp:translate = (0.48, -0.22, 0.296)
+        quatd xformOp:orient = (1, 0, 0, 0)
+        double3 xformOp:scale = (1, 1, 1)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+        def Cylinder "PegBody" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "MaterialBindingAPI"]
+        )
+        {
+            uniform token axis = "Z"
+            double height = 0.09
+            double radius = 0.015
+            rel material:binding:physics = </World/PegPhysicsMaterial>
+            color3f[] primvars:displayColor = [(0.95, 0.35, 0.10)]
+            double3 xformOp:translate = (0.0, 0.0, 0.0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    def Xform "HoleBlock"
+    {
+        double3 xformOp:translate = (0.48, -0.06, 0.250)
+        quatd xformOp:orient = (1, 0, 0, 0)
+        double3 xformOp:scale = (1, 1, 1)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+        def Cube "BasePlate" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "MaterialBindingAPI"]
+        )
+        {
+            double size = 1.0
+            rel material:binding:physics = </World/HolePhysicsMaterial>
+            color3f[] primvars:displayColor = [(0.12, 0.25, 0.48)]
+            double3 xformOp:translate = (0.0, 0.0, 0.004)
+            double3 xformOp:scale = (0.12, 0.12, 0.008)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "WallPosX" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "MaterialBindingAPI"]
+        )
+        {
+            double size = 1.0
+            rel material:binding:physics = </World/HolePhysicsMaterial>
+            color3f[] primvars:displayColor = [(0.18, 0.40, 0.72)]
+            double3 xformOp:translate = (0.0405, 0.0, 0.0315)
+            double3 xformOp:scale = (0.039, 0.12, 0.047)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "WallNegX" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "MaterialBindingAPI"]
+        )
+        {
+            double size = 1.0
+            rel material:binding:physics = </World/HolePhysicsMaterial>
+            color3f[] primvars:displayColor = [(0.18, 0.40, 0.72)]
+            double3 xformOp:translate = (-0.0405, 0.0, 0.0315)
+            double3 xformOp:scale = (0.039, 0.12, 0.047)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "WallPosY" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "MaterialBindingAPI"]
+        )
+        {
+            double size = 1.0
+            rel material:binding:physics = </World/HolePhysicsMaterial>
+            color3f[] primvars:displayColor = [(0.18, 0.40, 0.72)]
+            double3 xformOp:translate = (0.0, 0.0405, 0.0315)
+            double3 xformOp:scale = (0.042, 0.039, 0.047)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "WallNegY" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "MaterialBindingAPI"]
+        )
+        {
+            double size = 1.0
+            rel material:binding:physics = </World/HolePhysicsMaterial>
+            color3f[] primvars:displayColor = [(0.18, 0.40, 0.72)]
+            double3 xformOp:translate = (0.0, -0.0405, 0.0315)
+            double3 xformOp:scale = (0.042, 0.039, 0.047)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+    }
+}
